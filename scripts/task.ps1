@@ -5,20 +5,46 @@ param(
     [ValidateSet("guided", "gated", "auto")]
     [string]$Mode = "gated",
 
-    [switch]$SkipIssueCheck
+    [switch]$SkipIssueCheck,
+
+    [switch]$ResetHerdr
 )
 
 $ErrorActionPreference = "Stop"
+
+# 0. Always stop the Herdr server first (-ResetHerdr is now redundant)
+if ($env:HERDR_ENV -eq "1") {
+    # Stopping the server from inside a Herdr pane would kill this script too
+    Write-Host "[error] Run this from a normal terminal, not from inside Herdr." -ForegroundColor Red
+    exit 1
+}
+Write-Host "[info] Stopping Herdr server..." -ForegroundColor Yellow
+$ErrorActionPreference = "Continue"   # "no server running" is fine, not fatal
+herdr server stop *> $null
+$ErrorActionPreference = "Stop"
+Start-Sleep -Seconds 2
+
 $RequestedMode = $Mode.ToLower()
 $EffectiveMode = $RequestedMode
 $Downgraded = $false
 $DowngradeReasons = @()
 
-# 1. Validate & Safety Downgrade Check via GitHub CLI
+# 1. Validate & Safety Downgrade Check via GitHub CLI + src/safety.py
+$ProjectRoot = Split-Path -Parent $PSScriptRoot
 $IssueTitle = "Task $Id"
-$IssueText = ""
+$IssueBody = ""
+$LabelNames = @()
+$IssueCheckSucceeded = $false
 
-if (-not $SkipIssueCheck) {
+if ($SkipIssueCheck) {
+    Write-Host "[warn] -SkipIssueCheck specified. Skipping GitHub issue lookup." -ForegroundColor Yellow
+    if ($RequestedMode -eq "auto") {
+        $DowngradeReasons += "issue check skipped (fail-closed)"
+        $EffectiveMode = "gated"
+        $Downgraded = $true
+        Write-Host "[SAFETY DOWNGRADE] -SkipIssueCheck used with 'auto' mode; failing closed to 'gated'." -ForegroundColor Red
+    }
+} else {
     $PrevEAP = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     $IssueJson = gh issue view $Id --json title,body,labels 2>$null
@@ -27,34 +53,61 @@ if (-not $SkipIssueCheck) {
 
     if ($GhExit -ne 0 -or [string]::IsNullOrWhiteSpace($IssueJson)) {
         Write-Host "[warn] Issue #$Id not found via 'gh issue view'. Proceeding with local dry-run defaults." -ForegroundColor Yellow
+        if ($RequestedMode -eq "auto") {
+            $DowngradeReasons += "gh issue check failed (fail-closed)"
+            $EffectiveMode = "gated"
+            $Downgraded = $true
+            Write-Host "[SAFETY DOWNGRADE] 'gh issue view' failed for #$Id in 'auto' mode; failing closed to 'gated'." -ForegroundColor Red
+        }
     } else {
         $Issue = $IssueJson | ConvertFrom-Json
-        $IssueTitle = $Issue.title
-        $LabelNames = ($Issue.labels | ForEach-Object { $_.name }) -join " "
-        $IssueText = "$($Issue.title) $($Issue.body) $LabelNames"
+        $IssueTitle = [string]$Issue.title
+        $IssueBody = [string]$Issue.body
+        $LabelNames = @($Issue.labels | ForEach-Object { [string]$_.name })
+        $IssueCheckSucceeded = $true
     }
-} 
-
-$SafetyPatterns = @{
-    "auth/session/crypto" = '\b(auth|authentication|oauth|jwt|session|crypto|cryptographic)\b'
-    "secrets/credentials" = '\b(secret|secrets|api[_\s-]?key|token|credential|password|\.env)\b'
-    "data deletion/db"    = '\b(delete|deletion|drop\s+table|migration|truncate)\b'
-    "dependencies"        = '\b(dep|deps|dependency|dependencies|lockfile|pyproject\.toml|package\.json)\b'
-    "CI/workflows"        = '\b(ci|cd|workflow|github\s+actions|ruleset)\b'
 }
 
-if ($RequestedMode -eq "auto" -and $IssueText) {
-    foreach ($Category in $SafetyPatterns.Keys) {
-        if ($IssueText -match $SafetyPatterns[$Category]) {
-            $DowngradeReasons += $Category
-        }
-    }
+if ($RequestedMode -eq "auto" -and $IssueCheckSucceeded) {
+    $SafetyPayload = @{
+        title  = $IssueTitle
+        body   = $IssueBody
+        labels = $LabelNames
+    } | ConvertTo-Json -Depth 4 -Compress
 
-    if ($DowngradeReasons.Count -gt 0) {
+    $PrevEAP = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $SafetyOutput = $SafetyPayload | uv run --project $ProjectRoot python -m src.safety 2>$null
+    $SafetyExit = $LASTEXITCODE
+    $ErrorActionPreference = $PrevEAP
+
+    if ($SafetyExit -ne 0 -or [string]::IsNullOrWhiteSpace($SafetyOutput)) {
+        $DowngradeReasons += "safety check error (fail-closed)"
         $EffectiveMode = "gated"
         $Downgraded = $true
-        Write-Host "[SAFETY DOWNGRADE] Issue #$Id matched: $($DowngradeReasons -join ', ')" -ForegroundColor Red
-        Write-Host "[SAFETY DOWNGRADE] Forcing execution mode from 'auto' to 'gated'." -ForegroundColor Red
+        Write-Host "[SAFETY DOWNGRADE] Safety check failed for #$Id; failing closed to 'gated'." -ForegroundColor Red
+    } else {
+        try {
+            $RawReasons = $SafetyOutput | ConvertFrom-Json
+            $ParsedReasons = @()
+            foreach ($Reason in $RawReasons) {
+                if (-not [string]::IsNullOrWhiteSpace([string]$Reason)) {
+                    $ParsedReasons += [string]$Reason
+                }
+            }
+            if ($ParsedReasons.Count -gt 0) {
+                $DowngradeReasons = $ParsedReasons
+                $EffectiveMode = "gated"
+                $Downgraded = $true
+                Write-Host "[SAFETY DOWNGRADE] Issue #$Id matched: $($DowngradeReasons -join ', ')" -ForegroundColor Red
+                Write-Host "[SAFETY DOWNGRADE] Forcing execution mode from 'auto' to 'gated'." -ForegroundColor Red
+            }
+        } catch {
+            $DowngradeReasons += "safety check parse error (fail-closed)"
+            $EffectiveMode = "gated"
+            $Downgraded = $true
+            Write-Host "[SAFETY DOWNGRADE] Could not parse safety check output for #$Id; failing closed to 'gated'." -ForegroundColor Red
+        }
     }
 }
 
@@ -143,4 +196,102 @@ if ($EffectiveMode -eq "auto") {
     Write-Host "[next] Auto mode requires a sandbox. Launch Antigravity CLI inside its native Windows sandbox." -ForegroundColor Yellow
 } else {
     Write-Host "[next] Open '$WorktreePath' inside herdr and start your driver agent in '$EffectiveMode' mode." -ForegroundColor Cyan
+}
+
+# 8. Open Worktree in Herdr, Split Panes, & Launch Agents
+
+$ErrorActionPreference = "Continue"   # handle herdr failures by exit code
+
+function Start-HerdrIfNeeded {
+    herdr workspace list *> $null
+    if ($LASTEXITCODE -eq 0) { return }
+    Start-Process herdr -ArgumentList "server" -WindowStyle Hidden
+    for ($i = 0; $i -lt 20; $i++) {
+        Start-Sleep -Milliseconds 500
+        herdr workspace list *> $null
+        if ($LASTEXITCODE -eq 0) { return }
+    }
+    Write-Host "[warn] herdr server did not start within 10s." -ForegroundColor Yellow
+}
+
+# Runs a herdr command and returns the .result object, or $null on failure.
+# stderr is kept out of the JSON so a warning line can't break parsing.
+function Invoke-HerdrJson {
+    param([string[]]$Arguments)
+
+    $All = & herdr @Arguments 2>&1
+    $Code = $LASTEXITCODE
+    if ($Code -ne 0) {
+        Write-Host "[warn] 'herdr $($Arguments -join ' ')' failed (exit $Code): $($All | Out-String)" -ForegroundColor Red
+        return $null
+    }
+    $StdOut = $All | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | Out-String
+    try {
+        return ($StdOut | ConvertFrom-Json).result
+    } catch {
+        Write-Host "[warn] Could not parse output of 'herdr $($Arguments -join ' ')': $StdOut" -ForegroundColor Red
+        return $null
+    }
+}
+
+function Start-AgentInPane {
+    param($Pane, [string]$Command)
+
+    # Never type into a pane that already has an agent running
+    if ($Pane.agent) {
+        Write-Host "[info] $($Pane.pane_id) already runs '$($Pane.agent)'; leaving it alone." -ForegroundColor Cyan
+        return
+    }
+
+    # Wait (up to 15s) for a shell prompt ending in '>'; try anyway on timeout
+    herdr pane wait-output $Pane.pane_id --regex '>\s*$' --timeout 15000 *> $null
+
+    herdr pane run $Pane.pane_id $Command | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[warn] Failed to launch '$Command' in $($Pane.pane_id)" -ForegroundColor Yellow
+    } else {
+        Write-Host "[info] Sent '$Command' to $($Pane.pane_id)" -ForegroundColor Cyan
+    }
+}
+
+Start-HerdrIfNeeded
+
+$Open = Invoke-HerdrJson @("worktree", "open", "--cwd", $RepoRoot, "--branch", $BranchName, "--label", "task-$Id", "--focus")
+
+if ($Open) {
+    $WorkspaceId = $Open.workspace.workspace_id
+    $List = Invoke-HerdrJson @("pane", "list", "--workspace", $WorkspaceId)
+    $Panes = @($List.panes | Where-Object { $_ })
+
+    # Pane 1 = the root pane (fall back to the first pane listed)
+    $First = $Panes | Where-Object { $_.pane_id -eq $Open.root_pane.pane_id } | Select-Object -First 1
+    if (-not $First) { $First = $Panes | Select-Object -First 1 }
+
+    if (-not $First) {
+        Write-Host "[warn] No panes found in workspace $WorkspaceId." -ForegroundColor Red
+    } else {
+        # Pane 2 = an existing neighbour in the same tab, otherwise split one
+        $Second = $Panes |
+            Where-Object { $_.tab_id -eq $First.tab_id -and $_.pane_id -ne $First.pane_id } |
+            Select-Object -First 1
+
+        if (-not $Second) {
+            $Split = Invoke-HerdrJson @("pane", "split", $First.pane_id, "--direction", "right", "--cwd", $WorktreePath, "--no-focus")
+            $Second = $Split.pane
+        }
+
+        # On Windows, npm installs opencode as a shim; call the .cmd one explicitly
+        $OpenCodeCmd = if (Get-Command "opencode.cmd" -ErrorAction SilentlyContinue) { "opencode.cmd" } else { "opencode" }
+
+        Start-AgentInPane -Pane $First -Command "agy"
+
+        if ($Second) {
+            Start-AgentInPane -Pane $Second -Command $OpenCodeCmd
+        }
+    }
+}
+
+# Attach to Herdr directly in this terminal
+if ($env:HERDR_ENV -ne "1") {
+    herdr
 }
