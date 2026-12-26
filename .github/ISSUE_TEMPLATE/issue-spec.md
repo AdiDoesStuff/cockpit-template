@@ -26,6 +26,9 @@ _1-3 sentences: desired outcome and context_
 - Project context: `CONTEXT.md`
 - Relevant ADRs: `docs/adr/...`
 - Key source files: `...`
+- Applicable Reference Slice: `<fill-in>` (or "none")
+- Spec / Plan Links: `docs/specs/<fill-in>.md`, `docs/plans/<fill-in>.md` (or "none")
+- Access / Test Matrix Impact: `<fill-in>` (or "none"; see `docs/TESTING.md`)
 
 ### Out of Scope (Strict)
 - _Forbidden files, features or refactors_

@@ -9,7 +9,7 @@ _CHECKBOX_RE = re.compile(r"^\s*[-*]\s+\[(?P<mark>[ xX])\]\s*(?P<text>.*)$")
 
 SAFETY_PATTERNS: dict[str, re.Pattern[str]] = {
     "auth/session/crypto": re.compile(
-        r"\b(auth|authentication|authorization|authorize|oauth|jwt|session|sessions|crypto|cryptographic|cryptography|encryption)\b",
+        r"\b(auth|authentication|authorization|authorize|oauth|jwt|session|sessions|crypto|cryptographic|cryptography|encryption|log[-\s]?in|log[-\s]?out|sign[-\s]?in|sign[-\s]?out|sign[-\s]?up)\b",
         re.IGNORECASE,
     ),
     "secrets/credentials": re.compile(
@@ -17,15 +17,15 @@ SAFETY_PATTERNS: dict[str, re.Pattern[str]] = {
         re.IGNORECASE,
     ),
     "data deletion/db": re.compile(
-        r"\b(deletes?|deleted|deleting|deletion|drop\s+(?:table|schema)|drops\s+schemas|migrations?|migrate|truncate)\b",
+        r"\b(deletes?|deleted|deleting|deletion|drop\s+(?:table|schema)|drops\s+schemas|migrations?|migrate|truncate|wipes?|wiping|wiped|purges?|purging|purged|erases?|erasing|erased|remov(?:e|es|ed|ing)\s+(?:(?:a|an|the)\s+)?(?:[a-z0-9_-]+\s+)?(?:tables?|schemas?|records?|data|databases?)|reset\s+(?:(?:a|an|the)\s+)?(?:[a-z0-9_-]+\s+)?(?:tables?|schemas?|records?|data|databases?))\b",
         re.IGNORECASE,
     ),
     "dependencies": re.compile(
-        r"\b(deps?|dependency|dependencies|lockfile|uv\.lock|pyproject\.toml|package\.json|uv\s+(?:add|remove)|pip\s+install|(?:upgrade|bump|pin)\s+[a-z0-9_.-]+)\b",
+        r"\b(deps?|dependency|dependencies|lockfile|uv\.lock|pyproject\.toml|package\.json|uv\s+(?:add|remove)|pip\s+install|(?:upgrade|bump|pin)\s+[a-z0-9_.-]+|(?:add|adds|added|adding|install|installs|installed|installing|introduce|introduces|introduced|introducing)\s+(?:(?:a|an|the)\s+)?(?:[a-z0-9_.-]+\s+)?(?:library|libraries|packages?|dependenc(?:y|ies)|modules?))\b",
         re.IGNORECASE,
     ),
     "CI/workflows": re.compile(
-        r"\b(ci|cd|workflows?|github\s+actions|rulesets?|repository\s+config(?:uration)?)\b",
+        r"\b(ci|cd|workflows?|github\s+actions?|rulesets?|repository\s+config(?:uration)?)\b",
         re.IGNORECASE,
     ),
 }
@@ -92,7 +92,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif len(args) == 1:
             raw = Path(args[0]).read_text(encoding="utf-8-sig")
         else:
-            print("Usage: python -m src.safety [json-file]", file=sys.stderr)
+            print("Usage: python -m tools.safety [json-file]", file=sys.stderr)
             return 1
 
         payload = json.loads(raw)
