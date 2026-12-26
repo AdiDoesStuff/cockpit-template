@@ -29,7 +29,7 @@ $EffectiveMode = $RequestedMode
 $Downgraded = $false
 $DowngradeReasons = @()
 
-# 1. Validate & Safety Downgrade Check via GitHub CLI + src/safety.py
+# 1. Validate & Safety Downgrade Check via GitHub CLI + tools/safety.py
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $IssueTitle = "Task $Id"
 $IssueBody = ""
@@ -77,7 +77,7 @@ if ($RequestedMode -eq "auto" -and $IssueCheckSucceeded) {
 
     $PrevEAP = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    $SafetyOutput = $SafetyPayload | uv run --project $ProjectRoot python -m src.safety 2>$null
+    $SafetyOutput = $SafetyPayload | uv run --project $ProjectRoot python -m tools.safety 2>$null
     $SafetyExit = $LASTEXITCODE
     $ErrorActionPreference = $PrevEAP
 

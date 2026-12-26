@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT / "src"))
+sys.path.insert(0, str(REPO_ROOT))
 
-from safety import downgrade_reasons
+from tools.safety import downgrade_reasons
 
 TEMPLATE_PATH = REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / "issue-spec.md"
 
@@ -72,6 +72,14 @@ CATEGORY_CASES = (
     ),
 )
 
+PLAIN_ENGLISH_CASES = (
+    ("Change the login flow", "auth/session/crypto"),
+    ("Wipe all user records on reset", "data deletion/db"),
+    ("Remove the users table", "data deletion/db"),
+    ("Add the requests library", "dependencies"),
+    ("Edit a GitHub Action", "CI/workflows"),
+)
+
 
 def read_template() -> str:
     return TEMPLATE_PATH.read_text(encoding="utf-8")
@@ -86,7 +94,7 @@ def tick_box(template: str, label: str) -> str:
 
 def run_safety_cli(stdin_text: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-m", "src.safety"],
+        [sys.executable, "-m", "tools.safety"],
         input=stdin_text,
         text=True,
         capture_output=True,
@@ -193,6 +201,16 @@ def test_each_safety_category_individually(
     assert expected_category in downgrade_reasons(title, "", [])
     assert expected_category in downgrade_reasons("", body, [])
     assert expected_category in downgrade_reasons("", "", labels)
+
+
+@pytest.mark.parametrize(("title", "expected_category"), PLAIN_ENGLISH_CASES)
+def test_plain_english_title_triggers_downgrade(
+    title: str, expected_category: str
+) -> None:
+    reasons = downgrade_reasons(title, "", [])
+
+    assert reasons
+    assert expected_category in reasons
 
 
 def test_multiple_triggers_return_all_matching_reasons() -> None:
