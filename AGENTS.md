@@ -1,8 +1,10 @@
 # AGENTS.md - Repository Rules
 
 ## Read First
-- `CONTEXT.md` for domain terms and invariants
+- `CONTEXT.md` for domain terms, invariants, architecture and exact commands
 - `docs/adr/` for design decisions
+- [Spec template](docs/specs/0000-template.md) and [Plan template](docs/plans/0000-template.md) for versioned specs and plans
+- [docs/TESTING.md](docs/TESTING.md) for test placement and the role/action matrix
 - The GitHub issue for goal, scope, mode and acceptance tests
 - `HANDOFF.md`, if present, before resuming work
 
@@ -19,6 +21,7 @@ Use Gated if the task touches any of these:
 - Persistent data deletion, schema drops or migrations
 - Project dependencies
 - CI/CD workflows or repository configuration
+- Ask before adding or swapping dependencies.
 
 ## Delegation
 - Only Pane 1 delegates. Pane 2 never delegates back.
@@ -33,6 +36,7 @@ Use Gated if the task touches any of these:
 - Never merge to `main`.
 - Run `just verify` before committing or reporting a job complete.
 - Update `HANDOFF.md` after every milestone and before halting.
+- Do not guess commands (use CONTEXT.md section 7 or ask).
 
 ## Stop Rules (Auto Mode)
 Halt if any of these happen:
