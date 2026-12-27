@@ -7,7 +7,9 @@ param(
 
     [switch]$SkipIssueCheck,
 
-    [switch]$ResetHerdr
+    [switch]$ResetHerdr,
+
+    [string]$Prompt = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -119,7 +121,12 @@ $BranchName = "task/$Id"
 $WorktreePath = Join-Path $ParentDir "$RepoName-task-$Id"
 
 if (-not (Test-Path $WorktreePath)) {
-    git worktree add $WorktreePath -b $BranchName
+    git show-ref --verify --quiet "refs/heads/$BranchName"
+    if ($LASTEXITCODE -eq 0) {
+        git worktree add $WorktreePath $BranchName
+    } else {
+        git worktree add $WorktreePath -b $BranchName
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to create git worktree at $WorktreePath"
     }
@@ -136,19 +143,29 @@ if ((Test-Path $HandoffExample) -and -not (Test-Path $HandoffTarget)) {
 
 # 4. Allocate Collision-Free Ports & Write .env
 $NumericId = 0
-[void][int]::TryParse($Id, [ref]$NumericId)
-$Offset = $NumericId % 1000
+if ([int]::TryParse($Id, [ref]$NumericId)) {
+    $Offset = [Math]::Abs($NumericId) % 1000
+} else {
+    $Hash = 0
+    foreach ($Ch in $Id.ToCharArray()) {
+        $Hash = (($Hash * 31) + [int][char]$Ch) % 999
+    }
+    $Offset = $Hash + 1
+}
 $AppPort = 8000 + $Offset
 $ApiPort = 9000 + $Offset
 
+$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
 $EnvFile = Join-Path $WorktreePath ".env"
 if (-not (Test-Path $EnvFile)) {
-    @"
+    $EnvContent = @"
 TASK_ID=$Id
 TASK_MODE=$EffectiveMode
 APP_PORT=$AppPort
 API_PORT=$ApiPort
-"@ | Set-Content -Path $EnvFile -Encoding UTF8
+"@
+    [IO.File]::WriteAllText($EnvFile, $EnvContent + "`r`n", $Utf8NoBom)
 }
 
 # 5. Create Isolated Python Virtualenv via uv
@@ -191,7 +208,7 @@ $State = [ordered]@{
     retry_count       = 0
     created_at        = (Get-Date).ToUniversalTime().ToString("o")
 }
-$State | ConvertTo-Json -Depth 4 | Set-Content -Path $StateFile -Encoding UTF8
+[IO.File]::WriteAllText($StateFile, ($State | ConvertTo-Json -Depth 4) + "`r`n", $Utf8NoBom)
 
 # 7. Output Summary
 Write-Host ""
@@ -328,16 +345,25 @@ function Wait-AgentReady {
 
 $PromptPath = Join-Path $WorktreePath "prompts\gated-run.md"
 if ($EffectiveMode -eq "gated") {
-    if (-not $IssueCheckSucceeded) {
+    $DispatchPrompt = $null
+    if (-not [string]::IsNullOrWhiteSpace($Prompt)) {
+        $DispatchPrompt = $Prompt
+    } elseif ($IssueCheckSucceeded) {
+        $DispatchPrompt = "/plan issue #$Id. Follow prompts/gated-run.md with ISSUE=$Id and PANE2_ID=$($Second.pane_id)."
+    } elseif ($SkipIssueCheck) {
+        $DispatchPrompt = "/plan ad-hoc task '$Id' (no GitHub issue). OpenCode is in pane $($Second.pane_id). Follow AGENTS.md and CONTEXT.md."
+    }
+
+    if (-not $DispatchPrompt) {
         Write-Host "[warn] Issue not verified; prompt not sent." -ForegroundColor Yellow
-    } elseif (-not (Test-Path $PromptPath)) {
+    } elseif ($IssueCheckSucceeded -and -not (Test-Path $PromptPath)) {
         Write-Host "[warn] $PromptPath missing; prompt not sent." -ForegroundColor Yellow
     } elseif (-not $First -or -not $Second) {
         Write-Host "[warn] Panes not set up; prompt not sent." -ForegroundColor Yellow
     } elseif (-not (Wait-AgentReady $First.pane_id) -or -not (Wait-AgentReady $Second.pane_id)) {
         Write-Host "[warn] Agents not ready after waiting; prompt not sent." -ForegroundColor Yellow
     } else {
-        herdr agent prompt $First.pane_id "/plan issue #$Id. Follow prompts/gated-run.md with ISSUE=$Id and PANE2_ID=$($Second.pane_id)."
+        herdr agent prompt $First.pane_id $DispatchPrompt
         if ($LASTEXITCODE -ne 0) {
             Write-Host "[warn] Failed to send the prompt." -ForegroundColor Red
         }
