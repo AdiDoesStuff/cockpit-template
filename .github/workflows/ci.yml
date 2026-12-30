@@ -69,13 +69,3 @@ jobs:
             echo "::error title=Changed-Files Check Failed::Trusted check_changed_files.py exited with code $STATUS"
             exit "$STATUS"
           fi
-
-  # Do NOT add to the ruleset's required checks
-  ai-review:
-    name: ai-review
-    if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - name: AI review placeholder
-        run: echo "Wire an AI review action and secret here later."

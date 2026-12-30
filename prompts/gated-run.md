@@ -21,11 +21,11 @@ You are the driver (Pane 1). OpenCode is in pane {{PANE2_ID}}. Follow AGENTS.md.
 - When all tasks are done, run `just verify` on the combined result. It must pass before review.
 
 ## 4. Review (read-only)
-- Run `git add -N .` so new files show up in diffs, then get the base: `git merge-base origin/main HEAD`.
-- Run `git status --porcelain` and `git diff | git hash-object --stdin` and keep both results.
+- Run `git add -N .` so new untracked files are visible in the diff.
+- Run `git status --porcelain` and `git diff $(git merge-base origin/main HEAD) | git hash-object --stdin` and keep both results. (Do NOT review only uncommitted changes, since Stage 4 commits after each task.)
 - Send OpenCode (pane {{PANE2_ID}}) this, with the blanks filled in. You can't spawn the subagent yourself. Use the OpenCode session already running; do not start or restart one:
   "Use the reviewer subagent. Pass it this task unchanged and return its full output without editing or acting on it:
-  Review the uncommitted work in <worktree path>. Use `git diff <base SHA>` and `git status`, not `main...<branch>`.
+  Review the branch work in <worktree path>. Use `git diff $(git merge-base origin/main HEAD)` and `git status` — do NOT review only uncommitted changes, since Stage 4 commits after each task.
   Goal: <from issue>. Acceptance tests: <from issue>. Out of scope: <from issue>. `just verify`: <result>."
 - Run the two commands again. If either result changed, stop and tell me.
 - On BLOCK or FIX FIRST: fix, run `just verify`, request a new review. Max 2 reviews in total, then stop and report.
