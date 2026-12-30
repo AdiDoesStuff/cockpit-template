@@ -1,6 +1,7 @@
 # Local agent state
 HANDOFF.md
 .task-state.json
+.task-runs.jsonl
 
 # Environment and secrets
 .env
