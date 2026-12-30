@@ -43,6 +43,33 @@ jobs:
       - name: Run Semgrep
         run: semgrep scan --config auto --error
 
+  changed-files-safety:
+    name: changed-files-safety
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Run trusted changed-files safety check
+        shell: bash
+        run: |
+          set -euo pipefail
+          SCRIPT="$RUNNER_TEMP/check_changed_files.py"
+          git show origin/main:tools/check_changed_files.py > "$SCRIPT"
+          set +e
+          OUTPUT=$(python3 "$SCRIPT" --base origin/main --strict)
+          STATUS=$?
+          set -e
+          echo "$OUTPUT"
+          if [ "$STATUS" -eq 1 ]; then
+            echo "::warning title=Safety Downgrade Required::Sensitive files changed (human review required): $OUTPUT"
+            exit 1
+          elif [ "$STATUS" -ne 0 ]; then
+            echo "::error title=Changed-Files Check Failed::Trusted check_changed_files.py exited with code $STATUS"
+            exit "$STATUS"
+          fi
+
   # Do NOT add to the ruleset's required checks
   ai-review:
     name: ai-review
