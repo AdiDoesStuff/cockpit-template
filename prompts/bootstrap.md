@@ -2,10 +2,10 @@
 
 This is a one-time setup prompt for a repository newly created from `cockpit-template`.
 
-Read `AGENTS.md`, `CONTEXT.md`, `scripts/task.ps1`, `prompts/gated-run.md`, `.github/workflows/` and `justfile` first. Work on a new setup branch. Ask the questions in Step 1, then show a plan and wait for human approval before changing anything.
+Read Issue #1 (`gh issue view 1`), `AGENTS.md` (including its **Skills** section), `CONTEXT.md`, `scripts/task.ps1`, `prompts/gated-run.md`, `.github/workflows/` and `justfile` first. Create and work strictly on branch `setup/bootstrap` (required for post-merge auto-dispatch). Ask only the missing or ambiguous questions in Step 1, then show a plan and wait for human approval before changing anything.
 
 ## 1. Ask first
-Ask the human for:
+Review Issue #1 (`gh issue view 1`) first, then ask the human only for missing or ambiguous details on:
 - the project's purpose and scope,
 - the target stack and runtime/tooling, and
 - required and optional dependencies.
@@ -18,7 +18,7 @@ Do not assume answers or scaffold a stack before approval.
 - Add only dependencies the human approved.
 
 ## 3. Fill the contract and rewrite the README
-- Fill in `CONTEXT.md` from the human's answers and the real files.
+- Fill in `CONTEXT.md` from the human's answers, Issue #1, and the real files.
 - Replace the temporary `tools/safety.py` Named Reference Slice once real project code exists.
 - Rewrite `README.md` for the new project, keeping the Human-only commands and Prerequisites sections and removing links to `prompts/bootstrap.md`.
 
@@ -39,7 +39,25 @@ Do not break or remove:
 Keep their existing checks passing using the commands in `CONTEXT.md` section 7.
 
 ## 6. Delete this prompt
-Delete `prompts/bootstrap.md` in the setup branch so its deletion is part of the setup PR.
+Delete `prompts/bootstrap.md` on `setup/bootstrap` as part of the setup PR.
 
-## Forbidden actions and manual steps
-The agent must not run `just task`, push, merge, set GitHub secrets or change branch rulesets. List whichever of these are needed as manual steps for the human.
+## 7. Commit, push, open PR, and watch CI
+- Commit all approved changes (including deleting `prompts/bootstrap.md`) on `setup/bootstrap`.
+- Push `setup/bootstrap` to `origin`.
+- Open a PR against `main` **without** `Closes #1`, `Fixes #1`, or `Resolves #1` in the title or body.
+- Watch CI with `gh pr checks --watch`.
+- Follow the **3x failure stop rule**: diagnose and push fixes for up to 3 failed CI cycles; if CI still fails after 3 cycles, stop and report the exact errors and status.
+- **Stop strictly before merge.** Do not merge the PR.
+
+After human merge, running `merged <repo>` outside Herdr fast-forwards `main`, cleans up `setup/bootstrap`, and auto-dispatches Issue #1 in `gated` mode.
+
+## Forbidden actions
+Do NOT:
+- merge the PR,
+- push directly to `main`,
+- force-push,
+- run `just task`,
+- set GitHub secrets, or
+- change branch rulesets.
+
+List whichever manual steps remain (such as merging the PR and running `merged <repo>` outside Herdr) for the human.
